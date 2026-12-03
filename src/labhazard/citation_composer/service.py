@@ -7,6 +7,7 @@ from labhazard.chunk_recall.contracts import HazardSopRecallResult
 from labhazard.revision_tracker.contracts import HazardSopSignalBundle
 from labhazard.citation_composer.contracts import HazardSopRankingPlan
 from labhazard.citation_composer.answer_grounding import hzr_select_entries
+from labhazard.citation_composer.step_dedup import hzr_merge_document_clauses
 
 
 class HazardSopRankerService:
@@ -64,5 +65,16 @@ class HazardSopRankerService:
             hzr_ref = "HZR_REFUSED_NO_AUTHORIZED_EVIDENCE" if "dialog_rag" == "dialog_rag" else ""
             return HazardSopRankingPlan(hzr_outcome_code=hzr_rec.hzr_status, hzr_entries=(), hzr_answer=hzr_ref)
         hzr_imap = {it.sop_id: it for it in sop_chunks}
-        hzr_ents, hzr_ans = hzr_select_entries(hzr_rec.hzr_hits, hzr_imap, hzr_bundle.hzr_signals, hzr_limit=hzr_limit)
-        return HazardSopRankingPlan(hzr_outcome_code=hzr_rec.hzr_status, hzr_entries=tuple(hzr_ents), hzr_answer=hzr_ans)
+        hzr_ents, hzr_ans, hzr_docs = hzr_select_entries(
+            hzr_rec.hzr_hits, hzr_imap, hzr_bundle.hzr_signals, hzr_limit=hzr_limit
+        )
+        hzr_merged = hzr_merge_document_clauses(hzr_docs)
+        hzr_merged["recalled_sop_count"] = len(hzr_ents)
+        hzr_merged["forbidden_step_count"] = len(hzr_merged.get("forbidden_steps", []))
+        hzr_merged["procedural_step_count"] = len(hzr_merged.get("procedural_steps", []))
+        return HazardSopRankingPlan(
+            hzr_outcome_code=hzr_rec.hzr_status,
+            hzr_entries=tuple(hzr_ents),
+            hzr_answer=hzr_ans,
+            hzr_merged=hzr_merged,
+        )

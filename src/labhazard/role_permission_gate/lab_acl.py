@@ -7,9 +7,26 @@ from labhazard.role_permission_gate.contracts import (
     HazardSopRestrictionRule,
 )
 
+# 高危规程正式撤回的原因码：命中即永久丧失召回资格，不受限制窗 [start,end) 约束，
+# 停用期满、解除 suspended 或目录回滚均不得使其重回候选或答复。
+HZR_PERMANENT_WITHDRAWN_REASONS = frozenset(
+    {
+        "SOP_WITHDRAWN_HAZARDOUS",
+        "HZR_WITHDRAWN_PERMANENT",
+    }
+)
+
 
 def hzr_in_half_open(hzr_at: str, hzr_start: str, hzr_end: str) -> bool:
     return hzr_start <= hzr_at < hzr_end
+
+
+def hzr_is_permanently_withdrawn(hzr_rules: Sequence[HazardSopRestrictionRule]) -> Optional[str]:
+    """若该 SOP 存在任意一条永久撤回规则（含历史规则），返回其原因码，否则返回 None。"""
+    for hzr_rule in hzr_rules:
+        if hzr_rule.hzr_block_reason in HZR_PERMANENT_WITHDRAWN_REASONS:
+            return hzr_rule.hzr_block_reason
+    return None
 
 
 def hzr_verify_user_acl(
@@ -47,6 +64,14 @@ def hzr_evaluate_visibility(
 
     for sop_chunk in sorted(sop_chunks, key=lambda x: x.sop_id):
         hzr_irules = sorted(hzr_by_id.get(sop_chunk.sop_id, []), key=lambda r: (r.hzr_win_start, r.hzr_block_reason))
+
+        # 永久撤回优先于一切：只要历史上存在高危撤回规则，无论限制窗是否到期、
+        # suspended 是否被改写为 False，该 SOP 都永久不可见、不可召回、不可答复。
+        hzr_withdrawn = hzr_is_permanently_withdrawn(hzr_irules)
+        if hzr_withdrawn is not None:
+            hzr_blk.append(HazardSopGateDecision(sop_chunk.sop_id, False, hzr_withdrawn))
+            continue
+
         hzr_hit_reason: Optional[str] = None
         for hzr_rule in hzr_irules:
             if hzr_rule.hzr_is_blocked and hzr_in_half_open(hzr_at, hzr_rule.hzr_win_start, hzr_rule.hzr_win_end):

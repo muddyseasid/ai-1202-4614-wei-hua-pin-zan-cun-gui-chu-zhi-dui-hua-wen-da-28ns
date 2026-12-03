@@ -77,9 +77,10 @@ class TestHazardSopRestriction(unittest.TestCase):
         self.assertEqual(res["restriction_generation"], g0 + 1)
 
     def test_release_restriction_restores_visibility(self) -> None:
+        """普通临时停权（非高危撤回原因）在 suspended=False 后恢复可见，半开窗语义不变。"""
         self.svc.set_hzr_restriction(
             {
-                "item_id": "HZR-1404",
+                "item_id": "HZR-1402",
                 "reason": "HZR_RELEASED",
                 "win_start": "2026-01-01T00:00:00Z",
                 "win_end": "2027-01-01T00:00:00Z",
@@ -88,7 +89,48 @@ class TestHazardSopRestriction(unittest.TestCase):
             "2026-12-02T10:00:00Z",
         )
         vis = self.svc.evaluate_hzr_items(self.cat.list_hzr_items(), "2026-12-02T10:10:00Z", 'lab-officer-01')
-        self.assertIn("HZR-1404", vis.hzr_visible_ids)
+        self.assertIn("HZR-1402", vis.hzr_visible_ids)
+
+    def test_hazardous_withdrawal_never_returns_to_candidates(self) -> None:
+        """高危旧版撤回后召回资格永久失效：停用期满、解除停权、改写原因均不能使其重回候选。"""
+        items = self.cat.list_hzr_items()
+        # 限制窗内被拦截。
+        vis_in_window = self.svc.evaluate_hzr_items(items, "2026-12-02T10:00:00Z", 'lab-officer-01')
+        self.assertNotIn("HZR-1404", vis_in_window.hzr_visible_ids)
+        self.assertIn(
+            "SOP_WITHDRAWN_HAZARDOUS",
+            [b.hzr_block_reason for b in vis_in_window.hzr_blocked if b.sop_id == "HZR-1404"],
+        )
+        # 停用期满（越过 win_end）仍不可见、不可召回。
+        vis_after_window = self.svc.evaluate_hzr_items(items, "2027-06-01T00:00:00Z", 'lab-officer-01')
+        self.assertNotIn("HZR-1404", vis_after_window.hzr_visible_ids)
+        # 试图以 suspended=False 解除停权必须被服务层拒绝。
+        with self.assertRaises(ValueError):
+            self.svc.set_hzr_restriction(
+                {
+                    "item_id": "HZR-1404",
+                    "reason": "SOP_WITHDRAWN_HAZARDOUS",
+                    "win_start": "2026-01-01T00:00:00Z",
+                    "win_end": "2027-01-01T00:00:00Z",
+                    "suspended": False,
+                },
+                "2026-12-02T10:00:00Z",
+            )
+        # 试图改写为普通原因同样被拒绝。
+        with self.assertRaises(ValueError):
+            self.svc.set_hzr_restriction(
+                {
+                    "item_id": "HZR-1404",
+                    "reason": "HZR_TEMP_BLOCK",
+                    "win_start": "2026-01-01T00:00:00Z",
+                    "win_end": "2027-01-01T00:00:00Z",
+                    "suspended": False,
+                },
+                "2026-12-02T10:00:00Z",
+            )
+        # 拒绝后状态不变，仍永久屏蔽。
+        vis_final = self.svc.evaluate_hzr_items(items, "2027-06-01T00:00:00Z", 'lab-officer-01')
+        self.assertNotIn("HZR-1404", vis_final.hzr_visible_ids)
 
     def test_grant_expiry_and_revocation(self) -> None:
         self.svc.upsert_hzr_grant(

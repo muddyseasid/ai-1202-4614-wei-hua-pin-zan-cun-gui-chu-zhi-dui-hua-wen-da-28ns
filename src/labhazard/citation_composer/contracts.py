@@ -19,6 +19,9 @@ class HazardSopRankedEntry:
     hzr_qstart: int = -1
     hzr_qend: int = -1
     hzr_members: Tuple[str, ...] = field(default_factory=tuple)
+    hzr_spec_code: str = ""
+    hzr_passage: str = ""
+    hzr_clauses: Tuple[Dict[str, Any], ...] = field(default_factory=tuple)
 
     def serialize_hzr_entry(self) -> Dict[str, Any]:
         hzr_out: Dict[str, Any] = {
@@ -38,11 +41,24 @@ class HazardSopRankedEntry:
         }
         if self.hzr_exp_arm:
             hzr_out["assigned_arm"] = self.hzr_exp_arm
+        if self.hzr_spec_code:
+            hzr_out["spec_code"] = self.hzr_spec_code
+        if self.hzr_passage:
+            hzr_out["source_passage"] = self.hzr_passage
+        if self.hzr_clauses:
+            hzr_out["clauses"] = [dict(c) for c in self.hzr_clauses]
+            hzr_out["forbidden_clauses"] = [
+                dict(c) for c in self.hzr_clauses if c.get("is_forbidden")
+            ]
         if self.hzr_quote:
             hzr_out["citation"] = {
                 "quote": self.hzr_quote,
                 "start": self.hzr_qstart,
                 "end": self.hzr_qend,
+                "source_field": "passage",
+                "reproducible": bool(
+                    self.hzr_passage and self.hzr_qstart >= 0 and self.hzr_passage[self.hzr_qstart:self.hzr_qend] == self.hzr_quote
+                ),
             }
         if self.hzr_members:
             hzr_out["cluster_members"] = list(self.hzr_members)
@@ -58,6 +74,7 @@ class HazardSopRankingPlan:
     hzr_tripped: bool = False
     hzr_trip_msg: str = ""
     hzr_answer: str = ""
+    hzr_merged: Dict[str, Any] = field(default_factory=dict)
 
     def serialize_hzr_plan(self) -> Dict[str, Any]:
         return {
@@ -68,4 +85,5 @@ class HazardSopRankingPlan:
             "breaker_tripped": self.hzr_tripped,
             "breaker_reason": self.hzr_trip_msg,
             "grounded_answer": self.hzr_answer,
+            "merged_guidance": dict(self.hzr_merged),
         }

@@ -10,6 +10,27 @@ from typing import Any, Dict, Optional
 DEFAULT_HZR_SEED_REL = Path("sample_data/baseline_seed.json")
 DEFAULT_HZR_DIRTY_REL = Path("sample_data/dirty_scenario.json")
 
+# 与 sop_revisions.hzr_validate_stage_rows 的标准字段集合保持一致：
+# 凡不属于这些标准键的顶层字段（passage / tenant / roles 等）都必须收进 extra_meta。
+_HZR_STD_ROW_KEYS = {
+    "sop_id", "item_id", "title", "sopdoc_title", "hazard_class", "zone",
+    "spec_code", "code", "tags", "review_confidence", "base_metric",
+    "hzr_base_score", "base_score", "exposure_pos", "is_new",
+    "window_start", "window_end", "extra_meta",
+}
+
+
+def _hzr_collect_row_meta(row: Dict[str, Any]) -> Dict[str, Any]:
+    """收集规程行的非标准字段（含 passage/tenant/roles），保证原文与岗位授权不丢失。"""
+    meta: Dict[str, Any] = {}
+    raw_meta = row.get("extra_meta")
+    if isinstance(raw_meta, dict):
+        meta.update(raw_meta)
+    for key, val in row.items():
+        if key not in _HZR_STD_ROW_KEYS:
+            meta[key] = val
+    return meta
+
 
 def locate_hzr_asset(rel_path: Path) -> Path:
     """从当前工作目录或包上级目录定位样例 JSON 文件。"""
@@ -84,7 +105,10 @@ def load_hzr_baseline_seed(
 
         snapshot_items = []
         for row in payload.get("items", []):
-            extra = dict(row.get("extra_meta", {}))
+            # 与暂存校验管线（sop_revisions.hzr_validate_stage_rows）保持同一套
+            # 标准字段集合：顶层 passage/tenant/roles 等非标准字段必须落入 extra_meta，
+            # 否则规程原文与岗位授权会在装载时被静默丢弃。
+            extra = _hzr_collect_row_meta(row)
             tags = list(row.get("tags", []))
             conn.execute(
                 "INSERT OR REPLACE INTO hzr_active_sopdocs "

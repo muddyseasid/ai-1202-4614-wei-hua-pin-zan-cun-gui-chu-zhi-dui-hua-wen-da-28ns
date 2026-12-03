@@ -8,7 +8,10 @@ from labhazard.role_permission_gate.contracts import (
     HazardSopRestrictionRule,
     HazardSopVisibilitySnapshot,
 )
-from labhazard.role_permission_gate.lab_acl import hzr_evaluate_visibility
+from labhazard.role_permission_gate.lab_acl import (
+    HZR_PERMANENT_WITHDRAWN_REASONS,
+    hzr_evaluate_visibility,
+)
 
 
 class HazardSopRestrictionService:
@@ -38,6 +41,16 @@ class HazardSopRestrictionService:
             for r in hzr_rows
         ]
 
+    def _hzr_has_permanent_withdrawal(self, hzr_tid: str) -> Optional[str]:
+        hzr_rows = self._hzr_conn.execute(
+            "SELECT hzr_block_reason FROM hzr_restriction_rules WHERE sop_id = ?",
+            (hzr_tid,),
+        ).fetchall()
+        for (hzr_reason,) in hzr_rows:
+            if hzr_reason in HZR_PERMANENT_WITHDRAWN_REASONS:
+                return str(hzr_reason)
+        return None
+
     def set_hzr_restriction(self, hzr_payload: Dict[str, Any], hzr_at: str) -> Dict[str, Any]:
         hzr_tid = str(hzr_payload.get("sop_id", hzr_payload.get("item_id", ""))).strip()
         hzr_rc = str(hzr_payload.get("reason", hzr_payload.get("reason_code", "HZR_MANUAL_HOLD"))).strip()
@@ -46,6 +59,10 @@ class HazardSopRestrictionService:
         hzr_sp = bool(hzr_payload.get("suspended", True))
         if not hzr_tid or hzr_we <= hzr_ws:
             raise ValueError("HZR_INVALID_RESTRICTION")
+        # 已被永久撤回的高危规程：禁止解除停权、禁止改写为非撤回原因，撤回资格不可恢复。
+        hzr_prior = self._hzr_has_permanent_withdrawal(hzr_tid)
+        if hzr_prior is not None and (not hzr_sp or hzr_rc not in HZR_PERMANENT_WITHDRAWN_REASONS):
+            raise ValueError(f"HZR_WITHDRAWAL_IRREVERSIBLE:{hzr_tid}")
         with self._hzr_conn:
             self._hzr_conn.execute(
                 "INSERT INTO hzr_restriction_rules (sop_id, hzr_block_reason, hzr_win_start, hzr_win_end, hzr_is_blocked) "

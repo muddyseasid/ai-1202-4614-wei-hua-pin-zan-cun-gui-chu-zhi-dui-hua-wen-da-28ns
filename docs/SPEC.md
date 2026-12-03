@@ -28,7 +28,7 @@
 - `GET /healthz` → `200 OK`：返回 WAL 模式、各表计数、四维世代与熔断状态。
 - `GET /routes` → `200 OK`：返回全部已注册路由清单。
 - `GET /api/v1/editions` → `200 OK`：返回当前四维世代号与有效 Schema。
-- `GET|POST /api/v1/guidance` → `200 OK`：执行主查询，返回 `sop_citations`、词典解析、可见性决策、召回轨迹、遥测摘要及绑定世代的 `receipt`。
+- `GET|POST /api/v1/guidance` → `200 OK`：执行主查询，返回 `sop_citations`、词典解析、可见性决策、召回轨迹、遥测摘要及绑定世代的 `receipt`。每条 `sop_citations[]` 均带 `source_passage`（规程原文）、`clauses`/`forbidden_clauses`（条款级切分与严禁禁止标注）及可复现 `citation`（`passage[start:end]==quote`）；顶层 `merged_guidance` 给出跨规程去重后的 `forbidden_steps`（首屏优先）与 `procedural_steps`，重复步骤折叠但保留各出处与各自适用条件（`applicability_mixed` 标记条件分歧）。命中 `SOP_WITHDRAWN_HAZARDOUS` 的高危撤回规程永久屏蔽，限制窗到期、解除停权或目录回滚均不得使其重回候选。
 - `POST /api/v1/lexicon` → `200 OK` / `400 Bad Request`：写入或更新词典规则并递增 `lexicon` 世代。
 - `POST /api/v1/catalog/stage` → `200 OK`：校验待发布批次，合法行写入暂存表，非法行原样返回至 `rejected`。
 - `POST /api/v1/catalog/publish` → `200 OK` / `409 Conflict`：校验 `expected_generation` 乐观锁后签发新世代。

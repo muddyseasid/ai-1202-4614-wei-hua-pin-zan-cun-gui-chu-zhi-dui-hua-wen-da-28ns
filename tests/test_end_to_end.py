@@ -150,6 +150,61 @@ class TestHazardSopEndToEnd(unittest.TestCase):
         dirty_out = json.loads(buf2.getvalue())
         self.assertGreaterEqual(len(dirty_out["stage_isolation"]["rejected"]), 1)
 
+    def test_guidance_carries_reproducible_citations_and_forbidden_clauses(self) -> None:
+        """带出处应急答复：引文可复现、严禁/禁止条款完整、多规程去重区可用。"""
+        st, qr = self._http(
+            "POST",
+            "/api/v1/guidance",
+            {'text': '双氧水漏液处理 配伍禁忌', 'at': '2026-12-02T10:00:00Z', 'user_id': 'lab-officer-01'},
+        )
+        self.assertEqual(st, 200)
+        self.assertGreaterEqual(len(qr["sop_citations"]), 1)
+        for entry in qr["sop_citations"]:
+            passage = entry["source_passage"]
+            citation = entry["citation"]
+            # 引文按起止位置可从原文复现同一段，不允许任意字符窗口。
+            self.assertTrue(citation["reproducible"])
+            self.assertEqual(passage[citation["start"]:citation["end"]], citation["quote"])
+            # 每条召回 SOP 都带结构化条款。
+            self.assertGreaterEqual(len(entry["clauses"]), 1)
+        # 至少保留一条严禁/禁止条款（如“严禁使用木屑…”或“不得超过…”）。
+        all_forbidden = [
+            cl for entry in qr["sop_citations"] for cl in entry.get("forbidden_clauses", [])
+        ]
+        self.assertGreaterEqual(len(all_forbidden), 1)
+        merged = qr["merged_guidance"]
+        self.assertIn("forbidden_steps", merged)
+        self.assertIn("procedural_steps", merged)
+        self.assertGreaterEqual(merged["forbidden_step_count"], 1)
+
+    def test_withdrawn_sop_never_recalled_even_after_window_expiry(self) -> None:
+        """高危旧版撤回后召回资格永久失效，停用期满也不能重回候选或答复。"""
+        # 窗口内不召回。
+        _, qr_in = self._http(
+            "POST",
+            "/api/v1/guidance",
+            {'text': '双氧水漏液处理 围堰', 'at': '2026-12-02T10:00:00Z', 'user_id': 'lab-officer-01'},
+        )
+        self.assertNotIn("HZR-1404", [c["sop_id"] for c in qr_in["sop_citations"]])
+        # 限制窗 win_end=2027-01-01 已过；授予覆盖该时点的授权后仍不得复活。
+        self._http(
+            "POST",
+            "/api/v1/grants",
+            {"user_id": "future-officer", "tenant": "chem_safety", "role": "officer",
+             "win_start": "2027-01-01T00:00:00Z", "win_end": "2028-01-01T00:00:00Z",
+             "revoked": False, "at": "2027-02-01T00:00:00Z"},
+        )
+        _, qr_after = self._http(
+            "POST",
+            "/api/v1/guidance",
+            {'text': '双氧水漏液处理 围堰', 'at': '2027-02-01T00:00:00Z', 'user_id': 'future-officer'},
+        )
+        self.assertNotIn("HZR-1404", [c["sop_id"] for c in qr_after["sop_citations"]])
+        block_reasons = {b["sop_id"]: b["reason_code"] for b in qr_after["visibility"]["blocked"]}
+        self.assertEqual(block_reasons.get("HZR-1404"), "SOP_WITHDRAWN_HAZARDOUS")
+        # 普通规程在该时点仍正常可见。
+        self.assertIn("HZR-1401", qr_after["visibility"]["visible_ids"])
+
     def test_archetype_specific_flow(self) -> None:
         if "dialog_rag" == "experiment":
             late_q = dict({'text': '双氧水漏液处理 围堰', 'at': '2026-12-02T10:00:00Z', 'zone': '氧化剂类', 'user_id': 'lab-officer-01', 'history': ['氧化剂暂存柜怎么防漏']})

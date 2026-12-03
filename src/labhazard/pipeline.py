@@ -109,6 +109,7 @@ class HazardQaPipeline:
                 "breaker_tripped": plan_data["breaker_tripped"],
                 "breaker_reason": plan_data["breaker_reason"],
                 "grounded_answer": plan_data["grounded_answer"],
+                "merged_guidance": plan_data["merged_guidance"],
                 "query_analysis": parsed.serialize_hzr_query(),
                 "visibility": visibility.serialize_hzr_visibility(),
                 "recall": recall_res.serialize_hzr_recall(),
